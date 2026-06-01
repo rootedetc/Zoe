@@ -110,3 +110,11 @@ docker compose up -d
 ## ⚡ Deployment to DigitalOcean
 
 A DigitalOcean App Platform specification is provided in [.do/app.yaml](.do/app.yaml). You can link this repository to DigitalOcean and it will auto-deploy the Docker configuration upon pushes to your `main` branch. Make sure to define `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` as environment variables in the DO App dashboard.
+
+---
+
+## 📄 License & Disclaimer
+
+Zoe is fully open source and free to use, licensed under the [MIT License](LICENSE). 
+
+**Please note:** This software is provided "as is", without warranty of any kind. There is absolutely no official support, and the maintainers assume no liability for any data loss, damages, or issues that arise from using this software. Use it at your own risk.

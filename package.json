@@ -1,6 +1,12 @@
 {
   "name": "lifeos",
   "version": "0.1.0",
+  "description": "Personal LifeOS Dashboard - Finance, Fitness, Goals, Calendar, & AI Insights",
+  "author": "rootedetc",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rootedetc/Zoe.git"
+  },
   "private": true,
   "scripts": {
     "dev": "next dev",

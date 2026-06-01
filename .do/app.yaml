@@ -1,0 +1,16 @@
+name: zoe
+services:
+  - name: web
+    github:
+      branch: main
+      deploy_on_push: true
+      repo: rootedetc/Zoe
+    dockerfile_path: Dockerfile
+    http_port: 3000
+    envs:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        scope: RUN_TIME
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        scope: RUN_TIME

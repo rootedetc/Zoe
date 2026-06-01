@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head><title>Generate LifeOS Icons</title></head>
+<body>
+  <h1>LifeOS Icon Generator</h1>
+  <p>Open this in browser, right-click the canvas and save as PNG for 192x192 and 512x512</p>
+  <canvas id="icon192" width="192" height="192"></canvas>
+  <canvas id="icon512" width="512" height="512"></canvas>
+  <script>
+    function drawIcon(canvas, size) {
+      const ctx = canvas.getContext('2d')
+      // Background
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(0, 0, size, size)
+      // Grid pattern
+      const gridSize = size / 8
+      ctx.strokeStyle = '#6366f1'
+      ctx.lineWidth = gridSize / 8
+      for (let i = 0; i <= 8; i++) {
+        ctx.beginPath()
+        ctx.moveTo(i * gridSize, 0)
+        ctx.lineTo(i * gridSize, size)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(0, i * gridSize)
+        ctx.lineTo(size, i * gridSize)
+        ctx.stroke()
+      }
+      // Center circle
+      ctx.beginPath()
+      ctx.arc(size / 2, size / 2, size / 5, 0, Math.PI * 2)
+      ctx.fillStyle = '#6366f1'
+      ctx.fill()
+      // Text
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `bold ${size / 5}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('L', size / 2, size / 2)
+    }
+    drawIcon(document.getElementById('icon192'), 192)
+    drawIcon(document.getElementById('icon512'), 512)
+  </script>
+</body>
+</html>

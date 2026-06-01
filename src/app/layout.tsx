@@ -15,9 +15,24 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LifeOS",
-  description: "Personal LifeOS Dashboard",
+  title: {
+    default: "Zoe | Personal LifeOS",
+    template: "%s | Zoe"
+  },
+  description: "A beautiful, modern personal dashboard to centralize your daily life tracking: finances, fitness, goals, and smart calendar scheduling.",
+  keywords: ["LifeOS", "Personal Dashboard", "Finance Tracker", "Fitness Log", "Goal Setting", "Productivity", "Open Source"],
+  authors: [{ name: "rootedetc" }],
+  openGraph: {
+    title: "Zoe | Personal LifeOS",
+    description: "Manage finances, fitness, goals, and calendars with AI-driven insights in one unified dashboard.",
+    type: "website",
+  },
   manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Zoe",
+  },
 };
 
 export const viewport: Viewport = {

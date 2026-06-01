@@ -13,6 +13,7 @@ import {
   Shield,
   Zap,
   BarChart3,
+  Github,
 } from 'lucide-react'
 
 const features = [
@@ -61,6 +62,10 @@ export function LandingPage() {
                 <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
               </svg>
             </div>
+            <a href="https://github.com/rootedetc/Zoe" target="_blank" rel="noreferrer" className="mb-8 inline-flex items-center rounded-full border border-border/50 bg-muted/30 px-3 py-1 text-sm font-medium transition-colors hover:bg-muted/50">
+              <span className="flex h-2 w-2 rounded-full bg-primary mr-2"></span>
+              100% Open Source LifeOS
+            </a>
             <h1 className="max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
               Your life,{' '}
               <span className="bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
@@ -83,6 +88,12 @@ export function LandingPage() {
                   Sign In
                 </Button>
               </Link>
+              <a href="https://github.com/rootedetc/Zoe" target="_blank" rel="noreferrer">
+                <Button size="lg" variant="secondary" className="gap-2 rounded-full px-8 text-base h-12">
+                  <Github className="h-4 w-4" />
+                  Star on GitHub
+                </Button>
+              </a>
             </div>
           </div>
         </div>

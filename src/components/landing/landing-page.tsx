@@ -13,7 +13,7 @@ import {
   Shield,
   Zap,
   BarChart3,
-  Github,
+  Star,
 } from 'lucide-react'
 
 const features = [
@@ -90,7 +90,7 @@ export function LandingPage() {
               </Link>
               <a href="https://github.com/rootedetc/Zoe" target="_blank" rel="noreferrer">
                 <Button size="lg" variant="secondary" className="gap-2 rounded-full px-8 text-base h-12">
-                  <Github className="h-4 w-4" />
+                  <Star className="h-4 w-4" />
                   Star on GitHub
                 </Button>
               </a>

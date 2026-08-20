@@ -10,7 +10,8 @@ interface ChatMessage {
 
 interface OpenRouterChoice {
   message?: {
-    content?: string
+    content?: string | null
+    reasoning?: string | null
   }
 }
 
@@ -51,7 +52,8 @@ export async function chatCompletion(
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: options?.maxTokens ?? 800,
+      max_tokens: options?.maxTokens ?? 1200,
+      temperature: 0.3,
     }),
   })
 
@@ -61,7 +63,8 @@ export async function chatCompletion(
     throw new Error(result.error?.message || `OpenRouter request failed (${response.status})`)
   }
 
-  const content = result.choices?.[0]?.message?.content
+  const message = result.choices?.[0]?.message
+  const content = message?.content?.trim() || message?.reasoning?.trim()
   if (!content) {
     throw new Error('OpenRouter returned an empty response')
   }
@@ -85,7 +88,8 @@ Analyze the data below and respond with actionable insights.${querySection}
 Data:
 ${JSON.stringify(data, null, 2)}
 
-Return ONLY a valid JSON array (no markdown fences) with 2-4 objects using this schema:
+IMPORTANT: Reply with ONLY a valid JSON array. No markdown fences, no explanation, no chain-of-thought.
+Use 2-4 objects with this schema:
 [
   {
     "type": "anomaly" | "suggestion" | "forecast",
@@ -153,6 +157,13 @@ export async function generateAIInsights(
   query?: string
 ): Promise<InsightResult[]> {
   const prompt = buildInsightPrompt(module, data, query)
-  const content = await chatCompletion([{ role: 'user', content: prompt }])
+  const content = await chatCompletion([
+    {
+      role: 'system',
+      content:
+        'You generate concise personal finance insights. Always respond with a JSON array only.',
+    },
+    { role: 'user', content: prompt },
+  ])
   return parseInsightResponse(content, module)
 }

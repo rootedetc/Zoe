@@ -12,7 +12,7 @@ Built with **Next.js 16**, **Supabase (Auth & Database)**, **Tailwind CSS v4**, 
 *   📅 **Smart Calendar**: Manage events, schedule recurring tasks, and toggle reminders so you never miss what's important.
 *   🎯 **Goal Setting**: Set measurable long-term goals, map out micro-milestones, and track progress visually.
 *   🏋️ **Fitness Log**: Log your workouts, track progress, maintain streaks, and stay motivated.
-*   🧠 **AI Insights Engine**: Built-in client-side anomaly detection (Z-score calculation for spending), trend forecasts, what-if scenario calculator, and a backend scaffold ready for OpenAI/Anthropic LLM integration.
+*   🧠 **AI Insights Engine**: Built-in client-side anomaly detection (Z-score calculation for spending), trend forecasts, what-if scenario calculator, and OpenRouter-powered LLM insights via the free model router (`openrouter/free`).
 *   📱 **Progressive Web App (PWA)**: Desktop & mobile installable with Service Worker caching and push/local notification triggers.
 *   🔒 **Row-Level Security (RLS)**: Secure multi-tenant database rules in Supabase to keep your personal data strictly private.
 
@@ -75,6 +75,12 @@ Create a `.env.local` file in the root of the project:
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-id.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key-here
 NEXT_PUBLIC_VAPID_PUBLIC_KEY=your-web-push-key-here
+
+# AI Insights (server-side only — never expose as NEXT_PUBLIC_*)
+OPENROUTER_API_KEY=sk-or-v1-your-key-here
+# Optional: defaults to openrouter/free (OpenRouter's free model router)
+OPENROUTER_MODEL=openrouter/free
+NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
 ### 4. Running Locally
@@ -109,7 +115,7 @@ docker compose up -d
 
 ## ⚡ Deployment to DigitalOcean
 
-A DigitalOcean App Platform specification is provided in [.do/app.yaml](.do/app.yaml). You can link this repository to DigitalOcean and it will auto-deploy the Docker configuration upon pushes to your `main` branch. Make sure to define `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` as environment variables in the DO App dashboard.
+A DigitalOcean App Platform specification is provided in [.do/app.yaml](.do/app.yaml). You can link this repository to DigitalOcean and it will auto-deploy the Docker configuration upon pushes to your `main` branch. Make sure to define `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `OPENROUTER_API_KEY` as environment variables in the DO App dashboard.
 
 ---
 

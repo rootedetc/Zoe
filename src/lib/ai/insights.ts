@@ -185,59 +185,27 @@ export function calculateWhatIf(
 }
 
 /**
- * Edge Function: Generate AI insights via LLM
- * This runs server-side in Supabase Edge Functions
- * Client calls this via fetch to /api/insights
+ * Client helper: request AI insights from the server-side OpenRouter endpoint.
  */
-export async function generateAIInsights(
+export async function fetchAIInsights(
   module: string,
   data: Record<string, unknown>,
-  apiKey: string
+  query?: string
 ): Promise<InsightResult[]> {
-  // This would call OpenAI/Anthropic via Edge Function
-  // Placeholder for the actual implementation
-  const prompt = buildInsightPrompt(module, data)
+  const response = await fetch('/api/insights', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ module, data, query }),
+  })
 
-  // In production:
-  // const response = await fetch('https://api.openai.com/v1/chat/completions', {
-  //   method: 'POST',
-  //   headers: {
-  //     'Authorization': `Bearer ${apiKey}`,
-  //     'Content-Type': 'application/json',
-  //   },
-  //   body: JSON.stringify({
-  //     model: 'gpt-4o-mini',
-  //     messages: [{ role: 'user', content: prompt }],
-  //     max_tokens: 500,
-  //   }),
-  // })
-  // const result = await response.json()
-  // return parseInsightResponse(result, module)
+  const payload = (await response.json()) as {
+    insights?: InsightResult[]
+    error?: string
+  }
 
-  // Placeholder: return static insights based on data analysis
-  return [
-    {
-      id: crypto.randomUUID(),
-      type: 'suggestion',
-      title: 'AI Insights Coming Soon',
-      message: 'Connect your OpenAI or Anthropic API key in Supabase Edge Functions to enable AI-powered insights. The infrastructure is ready — just add your API key.',
-      module,
-      generatedAt: new Date().toISOString(),
-      data: { prompt },
-    },
-  ]
-}
+  if (!response.ok) {
+    throw new Error(payload.error || 'Failed to generate AI insights')
+  }
 
-function buildInsightPrompt(module: string, data: Record<string, unknown>): string {
-  return `Analyze this ${module} data and provide actionable insights:
-
-${JSON.stringify(data, null, 2)}
-
-Provide:
-1. Anomaly detection - any unusual patterns?
-2. Trend analysis - what's the direction?
-3. Suggestions - what should the user do differently?
-4. Forecast - what's likely to happen next month?
-
-Keep it concise and actionable.`
+  return payload.insights ?? []
 }

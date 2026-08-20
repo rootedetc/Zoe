@@ -1,8 +1,15 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { createSupabaseQuery } from '@/hooks/use-supabase'
-import { detectSpendingAnomalies, generateSuggestions, calculateWhatIf, type AnomalyResult } from '@/lib/ai/insights'
+import {
+  detectSpendingAnomalies,
+  generateSuggestions,
+  calculateWhatIf,
+  fetchAIInsights,
+  type AnomalyResult,
+  type InsightResult,
+} from '@/lib/ai/insights'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -16,8 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { AlertTriangle, TrendingDown, TrendingUp, Lightbulb, Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { AlertTriangle, TrendingDown, TrendingUp, Lightbulb, Sparkles, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
 import type { Database } from '@/types/database'
 
 type Transaction = Database['public']['Tables']['finance_transactions']['Row']
@@ -29,6 +36,9 @@ export default function InsightsPage() {
     expenseChange: '0',
     months: '12',
   })
+  const [aiQuery, setAiQuery] = useState('')
+  const [aiInsights, setAiInsights] = useState<InsightResult[]>([])
+  const [aiLoading, setAiLoading] = useState(false)
 
   const { data: transactionsRaw } = createSupabaseQuery('finance_transactions', {
     orderBy: { column: 'date', ascending: true },
@@ -84,6 +94,63 @@ export default function InsightsPage() {
     })
   }, [transactions, whatIf])
 
+  const aiData = useMemo(() => {
+    if (!transactions) return null
+
+    const income = transactions
+      .filter((t) => t.type === 'income')
+      .reduce((s, t) => s + Number(t.amount), 0)
+    const expenses = transactions
+      .filter((t) => t.type === 'expense')
+      .reduce((s, t) => s + Number(t.amount), 0)
+
+    return {
+      summary: {
+        transactionCount: transactions.length,
+        totalIncome: income,
+        totalExpenses: expenses,
+        net: income - expenses,
+      },
+      recentTransactions: transactions.slice(-10).map((t) => ({
+        date: t.date,
+        amount: Number(t.amount),
+        type: t.type,
+        notes: t.notes,
+      })),
+      goals: goals?.map((g) => ({
+        title: g.title,
+        target: Number(g.target),
+        current: Number(g.current),
+        progress: Number(g.target) > 0 ? (Number(g.current) / Number(g.target)) * 100 : 0,
+      })),
+      anomalies: anomalies.map((a) => ({
+        type: a.type,
+        message: a.message,
+        severity: a.severity,
+      })),
+    }
+  }, [transactions, goals, anomalies])
+
+  async function handleGenerateInsights() {
+    if (!aiData) {
+      toast.error('Add transactions to generate AI insights')
+      return
+    }
+
+    setAiLoading(true)
+    try {
+      const insights = await fetchAIInsights('finance', aiData, aiQuery.trim() || undefined)
+      setAiInsights(insights)
+      if (insights.length === 0) {
+        toast.message('No insights returned. Try a different question.')
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to generate AI insights')
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -96,6 +163,7 @@ export default function InsightsPage() {
           <TabsTrigger value="anomalies">Anomalies</TabsTrigger>
           <TabsTrigger value="suggestions">Suggestions</TabsTrigger>
           <TabsTrigger value="whatif">What-If</TabsTrigger>
+          <TabsTrigger value="ai">AI</TabsTrigger>
         </TabsList>
 
         <TabsContent value="anomalies" className="space-y-4">
@@ -231,21 +299,102 @@ export default function InsightsPage() {
                 AI-Powered Insights
               </CardTitle>
               <CardDescription>
-                Connect your AI provider for natural language queries and advanced analysis.
+                Generate advanced analysis using OpenRouter&apos;s free model router.
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">
-                The AI insights engine is ready. To enable:
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="ai-query">Optional question</Label>
+                <Input
+                  id="ai-query"
+                  placeholder='e.g. "How much did I spend last month?"'
+                  value={aiQuery}
+                  onChange={(e) => setAiQuery(e.target.value)}
+                />
+              </div>
+              <Button onClick={handleGenerateInsights} disabled={aiLoading || !aiData}>
+                {aiLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Generating...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" />
+                    Generate AI Insights
+                  </>
+                )}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Uses the <code className="bg-muted px-1 rounded">openrouter/free</code> model via your server-side{' '}
+                <code className="bg-muted px-1 rounded">OPENROUTER_API_KEY</code>.
               </p>
-              <ul className="mt-2 text-sm text-muted-foreground list-disc list-inside space-y-1">
-                <li>Add your OpenAI or Anthropic API key to Supabase Edge Functions</li>
-                <li>Deploy the Edge Function from <code className="bg-muted px-1 rounded">src/lib/ai/insights.ts</code></li>
-                <li>Ask questions like &quot;How much did I spend on food last month?&quot;</li>
-                <li>Get AI-powered anomaly detection and personalized suggestions</li>
-              </ul>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="ai" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4" />
+                AI Analysis
+              </CardTitle>
+              <CardDescription>
+                Natural language insights powered by OpenRouter&apos;s free model router.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="ai-query-tab">Ask a question (optional)</Label>
+                <Input
+                  id="ai-query-tab"
+                  placeholder='e.g. "What spending patterns should I watch?"'
+                  value={aiQuery}
+                  onChange={(e) => setAiQuery(e.target.value)}
+                />
+              </div>
+              <Button onClick={handleGenerateInsights} disabled={aiLoading || !aiData}>
+                {aiLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Generating...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" />
+                    Generate Insights
+                  </>
+                )}
+              </Button>
+            </CardContent>
+          </Card>
+
+          {aiInsights.length > 0 ? (
+            aiInsights.map((insight) => (
+              <Card key={insight.id}>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-base">{insight.title}</CardTitle>
+                    <Badge variant="secondary" className="capitalize">
+                      {insight.type}
+                    </Badge>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm">{insight.message}</p>
+                </CardContent>
+              </Card>
+            ))
+          ) : (
+            <Card>
+              <CardContent className="py-8 text-center text-muted-foreground">
+                {transactions && transactions.length > 0
+                  ? 'Generate insights to see AI-powered analysis of your finances.'
+                  : 'Add transactions to enable AI insights.'}
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
       </Tabs>
     </div>

@@ -39,13 +39,14 @@ import {
 import { format, isToday, isBefore, addDays, startOfMonth, endOfMonth } from 'date-fns'
 import { toast } from 'sonner'
 import Link from 'next/link'
+import { calculateWorkoutStreak } from '@/lib/fitness/streak'
 import type { Database } from '@/types/database'
 
 type Transaction = Database['public']['Tables']['finance_transactions']['Row']
 type Bill = Database['public']['Tables']['finance_bills']['Row']
 type CalendarEvent = Database['public']['Tables']['calendar_events']['Row']
 type Goal = Database['public']['Tables']['goals']['Row']
-type FitnessEntry = Database['public']['Tables']['fitness_entries']['Row']
+type WorkoutLog = Database['public']['Tables']['workout_logs']['Row']
 
 export default function DashboardHome() {
   const { user } = useAuth()
@@ -74,10 +75,10 @@ export default function DashboardHome() {
   })
   const goals = goalsRaw as Goal[] | undefined
 
-  const { data: fitnessRaw } = createSupabaseQuery('fitness_entries', {
+  const { data: workoutLogsRaw } = createSupabaseQuery('workout_logs', {
     orderBy: { column: 'date', ascending: false },
   })
-  const fitnessEntries = fitnessRaw as FitnessEntry[] | undefined
+  const workoutLogs = workoutLogsRaw as WorkoutLog[] | undefined
 
   // Computed values
   const monthStart = startOfMonth(new Date())
@@ -111,24 +112,9 @@ export default function DashboardHome() {
   }, [goals])
 
   const fitnessStreak = useMemo(() => {
-    if (!fitnessEntries || fitnessEntries.length === 0) return 0
-    // Simple streak: count consecutive days with entries
-    const dates = [...new Set(fitnessEntries.map((e) => e.date))].sort().reverse()
-    let streak = 0
-    let expected = new Date()
-    for (const dateStr of dates) {
-      const entryDate = new Date(dateStr)
-      entryDate.setHours(0, 0, 0, 0)
-      expected.setHours(0, 0, 0, 0)
-      if (entryDate.getTime() === expected.getTime()) {
-        streak++
-        expected.setDate(expected.getDate() - 1)
-      } else if (entryDate < expected) {
-        break
-      }
-    }
-    return streak
-  }, [fitnessEntries])
+    if (!workoutLogs || workoutLogs.length === 0) return 0
+    return calculateWorkoutStreak(workoutLogs.map((l) => l.date))
+  }, [workoutLogs])
 
   const greeting = useMemo(() => {
     const hour = new Date().getHours()
@@ -379,10 +365,12 @@ export default function DashboardHome() {
                 <p className="text-sm text-muted-foreground">day streak</p>
               </div>
             </div>
-            {fitnessEntries?.slice(0, 3).map((entry) => (
-              <div key={entry.id} className="flex items-center justify-between text-sm">
-                <span className="capitalize">{entry.type}</span>
-                <span>{entry.value}{entry.unit || ''}</span>
+            {workoutLogs?.slice(0, 3).map((log) => (
+              <div key={log.id} className="flex items-center justify-between text-sm">
+                <span>{format(new Date(log.date + 'T00:00:00'), 'MMM d')}</span>
+                <span className="text-muted-foreground">
+                  {log.duration_minutes ? `${log.duration_minutes} min` : 'Workout'}
+                </span>
               </div>
             ))}
             <Link href="/fitness">

@@ -315,6 +315,61 @@ export interface Database {
           created_at?: string
         }
       }
+      workout_logs: {
+        Row: {
+          id: string
+          user_id: string
+          date: string
+          duration_minutes: number | null
+          notes: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          date: string
+          duration_minutes?: number | null
+          notes?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          date?: string
+          duration_minutes?: number | null
+          notes?: string | null
+          created_at?: string
+        }
+      }
+      workout_plans: {
+        Row: {
+          id: string
+          user_id: string
+          planned_date: string
+          title: string
+          notes: string | null
+          status: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          planned_date: string
+          title?: string
+          notes?: string | null
+          status?: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          planned_date?: string
+          title?: string
+          notes?: string | null
+          status?: string
+          created_at?: string
+        }
+      }
       ai_insights: {
         Row: {
           id: string

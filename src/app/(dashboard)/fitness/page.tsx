@@ -15,21 +15,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -38,224 +23,364 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Plus, Trash2, Flame, TrendingUp, Users } from 'lucide-react'
-import { format, subDays, isSameDay } from 'date-fns'
+import { Progress } from '@/components/ui/progress'
+import {
+  Plus,
+  Trash2,
+  Flame,
+  CalendarClock,
+  CheckCircle2,
+  Dumbbell,
+  Sparkles,
+  SkipForward,
+} from 'lucide-react'
+import {
+  format,
+  subDays,
+  isSameDay,
+  isToday,
+  isFuture,
+  parseISO,
+  startOfWeek,
+  endOfWeek,
+  isWithinInterval,
+} from 'date-fns'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { calculateWorkoutStreak, getMotivationMessage } from '@/lib/fitness/streak'
 import type { Database } from '@/types/database'
 
-type FitnessEntry = Database['public']['Tables']['fitness_entries']['Row']
+type WorkoutLog = Database['public']['Tables']['workout_logs']['Row']
+type WorkoutPlan = Database['public']['Tables']['workout_plans']['Row']
 
-const ENTRY_TYPES = ['workout', 'weight', 'sleep', 'water', 'steps', 'habit']
+const WEEKLY_GOAL = 4
+
+function todayStr() {
+  return new Date().toISOString().split('T')[0]
+}
 
 export default function FitnessPage() {
   const { user } = useAuth()
-  const [open, setOpen] = useState(false)
+  const [logOpen, setLogOpen] = useState(false)
+  const [planOpen, setPlanOpen] = useState(false)
 
-  const { data: entriesRaw, refetch: refetchEntries } = createSupabaseQuery('fitness_entries', {
+  const { data: logsRaw, refetch: refetchLogs } = createSupabaseQuery('workout_logs', {
     orderBy: { column: 'date', ascending: false },
   })
-  const entries = entriesRaw as FitnessEntry[] | undefined
+  const logs = logsRaw as WorkoutLog[] | undefined
 
-  const addEntry = createSupabaseMutation('fitness_entries', 'insert', {
-    invalidateKeys: [['fitness_entries']],
+  const { data: plansRaw, refetch: refetchPlans } = createSupabaseQuery('workout_plans', {
+    orderBy: { column: 'planned_date', ascending: true },
   })
-  const deleteEntry = createSupabaseMutation('fitness_entries', 'delete', {
-    invalidateKeys: [['fitness_entries']],
+  const plans = plansRaw as WorkoutPlan[] | undefined
+
+  const addLog = createSupabaseMutation('workout_logs', 'insert', {
+    invalidateKeys: [['workout_logs']],
+  })
+  const deleteLog = createSupabaseMutation('workout_logs', 'delete', {
+    invalidateKeys: [['workout_logs']],
+  })
+  const addPlan = createSupabaseMutation('workout_plans', 'insert', {
+    invalidateKeys: [['workout_plans']],
+  })
+  const updatePlan = createSupabaseMutation('workout_plans', 'update', {
+    invalidateKeys: [['workout_plans']],
+  })
+  const deletePlan = createSupabaseMutation('workout_plans', 'delete', {
+    invalidateKeys: [['workout_plans']],
   })
 
-  const [form, setForm] = useState({
-    type: 'workout',
-    value: '',
-    unit: '',
-    date: new Date().toISOString().split('T')[0],
+  const [logForm, setLogForm] = useState({
+    date: todayStr(),
+    duration_minutes: '',
     notes: '',
-    shared_flag: false,
   })
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!user) return
-    try {
-      await addEntry.mutateAsync({
-        user_id: user.id,
-        type: form.type,
-        value: parseFloat(form.value),
-        unit: form.unit || null,
-        date: form.date,
-        notes: form.notes || null,
-        shared_flag: form.shared_flag,
-      })
-      toast.success('Entry logged')
-      setForm({ type: 'workout', value: '', unit: '', date: new Date().toISOString().split('T')[0], notes: '', shared_flag: false })
-      setOpen(false)
-      refetchEntries()
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to log entry')
-    }
-  }
+  const [planForm, setPlanForm] = useState({
+    planned_date: todayStr(),
+    title: 'Workout',
+    notes: '',
+  })
 
-  const handleDelete = async (id: string) => {
-    try {
-      await deleteEntry.mutateAsync({ id })
-      toast.success('Entry deleted')
-      refetchEntries()
-    } catch {
-      toast.error('Failed to delete entry')
-    }
-  }
+  const workoutDates = useMemo(
+    () => logs?.map((l) => l.date) ?? [],
+    [logs]
+  )
 
-  // Streak calculation for workouts
-  const workoutStreak = useMemo(() => {
-    if (!entries) return 0
-    const workoutDates = [...new Set(
-      entries.filter((e) => e.type === 'workout').map((e) => e.date)
-    )].sort().reverse()
+  const streak = useMemo(() => calculateWorkoutStreak(workoutDates), [workoutDates])
 
-    let streak = 0
-    let expected = new Date()
-    expected.setHours(0, 0, 0, 0)
+  const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 })
+  const weekEnd = endOfWeek(new Date(), { weekStartsOn: 1 })
 
-    for (const dateStr of workoutDates) {
-      const entryDate = new Date(dateStr + 'T00:00:00')
-      if (isSameDay(entryDate, expected)) {
-        streak++
-        expected = subDays(expected, 1)
-      } else if (entryDate < expected) {
-        break
-      }
-    }
-    return streak
-  }, [entries])
+  const weeklyCount = useMemo(() => {
+    if (!logs) return 0
+    return logs.filter((l) => {
+      const d = parseISO(l.date)
+      return isWithinInterval(d, { start: weekStart, end: weekEnd })
+    }).length
+  }, [logs, weekStart, weekEnd])
 
-  // Habit tracking - entries by type for last 7 days
-  const habitData = useMemo(() => {
-    if (!entries) return []
-    const last7 = Array.from({ length: 7 }, (_, i) => {
+  const weeklyProgress = Math.min((weeklyCount / WEEKLY_GOAL) * 100, 100)
+
+  const motivation = getMotivationMessage(streak, weeklyCount)
+
+  const loggedToday = logs?.some((l) => l.date === todayStr()) ?? false
+
+  const upcomingPlans = useMemo(() => {
+    if (!plans) return []
+    return plans.filter(
+      (p) => p.status === 'planned' && (isFuture(parseISO(p.planned_date)) || isToday(parseISO(p.planned_date)))
+    )
+  }, [plans])
+
+  const weekActivity = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
       const d = subDays(new Date(), 6 - i)
       const dateStr = d.toISOString().split('T')[0]
-      const dayEntries = entries.filter((e) => e.date === dateStr)
+      const hasLog = logs?.some((l) => l.date === dateStr) ?? false
+      const planned = plans?.some(
+        (p) => p.planned_date === dateStr && p.status === 'planned'
+      )
       return {
         date: dateStr,
         label: format(d, 'EEE'),
-        count: dayEntries.length,
-        types: [...new Set(dayEntries.map((e) => e.type))],
+        hasLog,
+        planned,
       }
     })
-    return last7
-  }, [entries])
+  }, [logs, plans])
 
-  // Weight trend
-  const weightData = useMemo(() => {
-    if (!entries) return []
-    return entries
-      .filter((e) => e.type === 'weight')
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(-10)
-      .map((e) => ({
-        date: format(new Date(e.date + 'T00:00:00'), 'MMM d'),
-        value: Number(e.value),
-      }))
-  }, [entries])
+  const handleQuickLogToday = async () => {
+    if (!user) return
+    if (loggedToday) {
+      toast.info('You already logged a workout today')
+      return
+    }
+    try {
+      await addLog.mutateAsync({
+        user_id: user.id,
+        date: todayStr(),
+        duration_minutes: null,
+        notes: null,
+      })
+      toast.success('Workout logged!')
+      refetchLogs()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to log workout')
+    }
+  }
 
-  const todayEntries = entries?.filter((e) => e.date === new Date().toISOString().split('T')[0]) || []
+  const handleLogSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user) return
+    try {
+      await addLog.mutateAsync({
+        user_id: user.id,
+        date: logForm.date,
+        duration_minutes: logForm.duration_minutes ? parseInt(logForm.duration_minutes, 10) : null,
+        notes: logForm.notes || null,
+      })
+      toast.success('Workout logged')
+      setLogForm({ date: todayStr(), duration_minutes: '', notes: '' })
+      setLogOpen(false)
+      refetchLogs()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to log workout')
+    }
+  }
+
+  const handlePlanSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user) return
+    try {
+      await addPlan.mutateAsync({
+        user_id: user.id,
+        planned_date: planForm.planned_date,
+        title: planForm.title || 'Workout',
+        notes: planForm.notes || null,
+        status: 'planned',
+      })
+      toast.success('Workout planned')
+      setPlanForm({ planned_date: todayStr(), title: 'Workout', notes: '' })
+      setPlanOpen(false)
+      refetchPlans()
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to plan workout')
+    }
+  }
+
+  const handleCompletePlan = async (plan: WorkoutPlan) => {
+    if (!user) return
+    try {
+      const existingLog = logs?.find((l) => l.date === plan.planned_date)
+      if (!existingLog) {
+        await addLog.mutateAsync({
+          user_id: user.id,
+          date: plan.planned_date,
+          duration_minutes: null,
+          notes: plan.notes,
+        })
+      }
+      await updatePlan.mutateAsync({ id: plan.id, status: 'completed' })
+      toast.success('Workout completed!')
+      refetchLogs()
+      refetchPlans()
+    } catch {
+      toast.error('Failed to mark workout complete')
+    }
+  }
+
+  const handleSkipPlan = async (planId: string) => {
+    try {
+      await updatePlan.mutateAsync({ id: planId, status: 'skipped' })
+      toast.success('Workout skipped')
+      refetchPlans()
+    } catch {
+      toast.error('Failed to skip workout')
+    }
+  }
+
+  const handleDeleteLog = async (id: string) => {
+    try {
+      await deleteLog.mutateAsync({ id })
+      toast.success('Workout removed')
+      refetchLogs()
+    } catch {
+      toast.error('Failed to remove workout')
+    }
+  }
+
+  const handleDeletePlan = async (id: string) => {
+    try {
+      await deletePlan.mutateAsync({ id })
+      toast.success('Plan removed')
+      refetchPlans()
+    } catch {
+      toast.error('Failed to remove plan')
+    }
+  }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Fitness</h1>
-          <p className="text-muted-foreground">Track workouts, habits, and streaks.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Fitness Log</h1>
+          <p className="text-muted-foreground">Log workouts, plan sessions, and track your streak.</p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger>
-            <Button size="sm">
-              <Plus className="mr-2 h-4 w-4" />
-              Log Entry
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Log Fitness Entry</DialogTitle>
-              <DialogDescription>Record a workout, weight, habit, or other metric.</DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleAdd} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="entry-type">Type</Label>
-                <Select
-                  value={form.type}
-                  onValueChange={(v) => v && setForm({ ...form, type: v })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ENTRY_TYPES.map((t) => (
-                      <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={handleQuickLogToday} disabled={loggedToday}>
+            <CheckCircle2 className="mr-2 h-4 w-4" />
+            {loggedToday ? 'Logged Today' : 'Log Today'}
+          </Button>
+          <Dialog open={logOpen} onOpenChange={setLogOpen}>
+            <DialogTrigger>
+              <Button size="sm" variant="outline">
+                <Plus className="mr-2 h-4 w-4" />
+                Log Workout
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Log Workout</DialogTitle>
+                <DialogDescription>
+                  Record that you worked out. No need to track individual exercises.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleLogSubmit} className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="entry-value">Value</Label>
+                  <Label htmlFor="log-date">Date</Label>
                   <Input
-                    id="entry-value"
-                    type="number"
-                    step="0.1"
-                    value={form.value}
-                    onChange={(e) => setForm({ ...form, value: e.target.value })}
+                    id="log-date"
+                    type="date"
+                    value={logForm.date}
+                    onChange={(e) => setLogForm({ ...logForm, date: e.target.value })}
                     required
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="entry-unit">Unit</Label>
+                  <Label htmlFor="log-duration">Duration (minutes, optional)</Label>
                   <Input
-                    id="entry-unit"
-                    value={form.unit}
-                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                    placeholder="kg, min, ml..."
+                    id="log-duration"
+                    type="number"
+                    min="1"
+                    value={logForm.duration_minutes}
+                    onChange={(e) => setLogForm({ ...logForm, duration_minutes: e.target.value })}
+                    placeholder="45"
                   />
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="entry-date">Date</Label>
-                <Input
-                  id="entry-date"
-                  type="date"
-                  value={form.date}
-                  onChange={(e) => setForm({ ...form, date: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="entry-notes">Notes</Label>
-                <Input
-                  id="entry-notes"
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder="Optional notes"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="entry-shared"
-                  checked={form.shared_flag}
-                  onChange={(e) => setForm({ ...form, shared_flag: e.target.checked })}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="entry-shared" className="flex items-center gap-1">
-                  <Users className="h-3 w-3" />
-                  Shared
-                </Label>
-              </div>
-              <DialogFooter>
-                <Button type="submit">Log Entry</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+                <div className="space-y-2">
+                  <Label htmlFor="log-notes">Notes (optional)</Label>
+                  <Input
+                    id="log-notes"
+                    value={logForm.notes}
+                    onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })}
+                    placeholder="Morning run, gym session..."
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="submit">Save</Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={planOpen} onOpenChange={setPlanOpen}>
+            <DialogTrigger>
+              <Button size="sm" variant="outline">
+                <CalendarClock className="mr-2 h-4 w-4" />
+                Plan Workout
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Plan Workout</DialogTitle>
+                <DialogDescription>Schedule when you want to work out next.</DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handlePlanSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="plan-date">Date</Label>
+                  <Input
+                    id="plan-date"
+                    type="date"
+                    value={planForm.planned_date}
+                    onChange={(e) => setPlanForm({ ...planForm, planned_date: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="plan-title">Title</Label>
+                  <Input
+                    id="plan-title"
+                    value={planForm.title}
+                    onChange={(e) => setPlanForm({ ...planForm, title: e.target.value })}
+                    placeholder="Workout"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="plan-notes">Notes (optional)</Label>
+                  <Input
+                    id="plan-notes"
+                    value={planForm.notes}
+                    onChange={(e) => setPlanForm({ ...planForm, notes: e.target.value })}
+                    placeholder="Leg day, yoga class..."
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="submit">Schedule</Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
+
+      {/* Motivation banner */}
+      <Card className="border-orange-200/50 bg-gradient-to-r from-orange-50 to-amber-50 dark:from-orange-950/20 dark:to-amber-950/20 dark:border-orange-900/30">
+        <CardContent className="flex items-center gap-3 py-4">
+          <Sparkles className="h-5 w-5 text-orange-500 shrink-0" />
+          <p className="text-sm font-medium">{motivation}</p>
+        </CardContent>
+      </Card>
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-3">
@@ -265,146 +390,185 @@ export default function FitnessPage() {
             <Flame className="h-4 w-4 text-orange-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{workoutStreak} days</div>
+            <div className="text-2xl font-bold">{streak} {streak === 1 ? 'day' : 'days'}</div>
+            <p className="text-xs text-muted-foreground mt-1">Consecutive days with a workout</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Today</CardTitle>
-            <TrendingUp className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium">This Week</CardTitle>
+            <Dumbbell className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{todayEntries.length} entries</div>
+          <CardContent className="space-y-2">
+            <div className="text-2xl font-bold">
+              {weeklyCount} / {WEEKLY_GOAL}
+            </div>
+            <Progress value={weeklyProgress} />
+            <p className="text-xs text-muted-foreground">Weekly goal: {WEEKLY_GOAL} workouts</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Total Entries</CardTitle>
+            <CardTitle className="text-sm font-medium">Upcoming</CardTitle>
+            <CalendarClock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{entries?.length || 0}</div>
+            <div className="text-2xl font-bold">{upcomingPlans.length}</div>
+            <p className="text-xs text-muted-foreground mt-1">Planned sessions</p>
           </CardContent>
         </Card>
       </div>
 
-      <Tabs defaultValue="entries">
+      {/* 7-day activity strip */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Last 7 Days</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex gap-2">
+            {weekActivity.map((day) => (
+              <div key={day.date} className="flex-1 text-center">
+                <div className="text-xs text-muted-foreground mb-2">{day.label}</div>
+                <div
+                  className={cn(
+                    'rounded-lg py-3 transition-colors',
+                    day.hasLog
+                      ? 'bg-green-100 dark:bg-green-900/30'
+                      : day.planned
+                        ? 'bg-blue-100 dark:bg-blue-900/30'
+                        : 'bg-muted/50'
+                  )}
+                >
+                  {day.hasLog ? (
+                    <CheckCircle2 className="mx-auto h-5 w-5 text-green-600 dark:text-green-400" />
+                  ) : day.planned ? (
+                    <CalendarClock className="mx-auto h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  ) : (
+                    <div className="h-5 w-5 mx-auto rounded-full border-2 border-muted-foreground/20" />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex gap-4 text-xs text-muted-foreground justify-center">
+            <span className="flex items-center gap-1">
+              <CheckCircle2 className="h-3 w-3 text-green-600" /> Logged
+            </span>
+            <span className="flex items-center gap-1">
+              <CalendarClock className="h-3 w-3 text-blue-600" /> Planned
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Tabs defaultValue="plans">
         <TabsList>
-          <TabsTrigger value="entries">Entries</TabsTrigger>
-          <TabsTrigger value="habits">Habits (7d)</TabsTrigger>
-          <TabsTrigger value="weight">Weight Trend</TabsTrigger>
+          <TabsTrigger value="plans">Planned</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="entries" className="space-y-4">
-          <div className="rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Value</TableHead>
-                  <TableHead>Notes</TableHead>
-                  <TableHead>Shared</TableHead>
-                  <TableHead className="w-[50px]" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {entries?.map((entry) => (
-                  <TableRow key={entry.id}>
-                    <TableCell className="text-muted-foreground">
-                      {format(new Date(entry.date + 'T00:00:00'), 'MMM d, yyyy')}
-                    </TableCell>
-                    <TableCell className="capitalize">{entry.type}</TableCell>
-                    <TableCell className="font-medium">
-                      {entry.value}{entry.unit ? ` ${entry.unit}` : ''}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground max-w-[200px] truncate">
-                      {entry.notes || '—'}
-                    </TableCell>
-                    <TableCell>
-                      {entry.shared_flag && (
-                        <Badge variant="secondary">
-                          <Users className="mr-1 h-3 w-3" />
-                          Shared
+        <TabsContent value="plans" className="space-y-3 mt-4">
+          {upcomingPlans.length > 0 ? (
+            upcomingPlans.map((plan) => {
+              const planDate = parseISO(plan.planned_date)
+              const isPlanToday = isToday(planDate)
+              return (
+                <div
+                  key={plan.id}
+                  className={cn(
+                    'flex items-center justify-between rounded-lg border bg-card p-4',
+                    isPlanToday && 'border-orange-300 dark:border-orange-800'
+                  )}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-medium">{plan.title}</h3>
+                      {isPlanToday && (
+                        <Badge variant="secondary" className="bg-orange-100 text-orange-700 dark:bg-orange-900/30">
+                          Today
                         </Badge>
                       )}
-                    </TableCell>
-                    <TableCell>
-                      <button
-                        onClick={() => handleDelete(entry.id)}
-                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive transition-colors"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {(!entries || entries.length === 0) && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                      No fitness entries yet. Log your first one above.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="habits" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Last 7 Days Activity</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex gap-2">
-                {habitData.map((day) => (
-                  <div key={day.date} className="flex-1 text-center">
-                    <div className="text-xs text-muted-foreground mb-2">{day.label}</div>
-                    <div
-                      className={`rounded-lg py-3 ${
-                        day.count > 0
-                          ? 'bg-green-100 dark:bg-green-900/30'
-                          : 'bg-muted/50'
-                      }`}
-                    >
-                      <div className="text-lg font-bold">{day.count}</div>
                     </div>
-                    <div className="mt-1 space-y-0.5">
-                      {day.types.slice(0, 2).map((t) => (
-                        <Badge key={t} variant="outline" className="text-[10px] capitalize">
-                          {t}
-                        </Badge>
-                      ))}
-                    </div>
+                    {plan.notes && (
+                      <p className="text-sm text-muted-foreground">{plan.notes}</p>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {format(planDate, 'EEEE, MMM d, yyyy')}
+                    </p>
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleCompletePlan(plan)}
+                      title="Mark complete"
+                    >
+                      <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleSkipPlan(plan.id)}
+                      title="Skip"
+                    >
+                      <SkipForward className="h-4 w-4 text-muted-foreground" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleDeletePlan(plan.id)}
+                      title="Delete"
+                    >
+                      <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                    </Button>
+                  </div>
+                </div>
+              )
+            })
+          ) : (
+            <div className="rounded-lg border bg-card p-8 text-center text-muted-foreground">
+              No planned workouts. Schedule one to stay on track.
+            </div>
+          )}
         </TabsContent>
 
-        <TabsContent value="weight" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Weight Trend</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {weightData.length > 0 ? (
-                <div className="space-y-2">
-                  {weightData.map((d) => (
-                    <div key={d.date} className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">{d.date}</span>
-                      <span className="font-medium">{d.value} kg</span>
-                    </div>
-                  ))}
+        <TabsContent value="history" className="space-y-3 mt-4">
+          {logs && logs.length > 0 ? (
+            logs.map((log) => (
+              <div
+                key={log.id}
+                className="flex items-center justify-between rounded-lg border bg-card p-4"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Dumbbell className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium">
+                      {format(parseISO(log.date), 'EEEE, MMM d, yyyy')}
+                    </span>
+                    {isSameDay(parseISO(log.date), new Date()) && (
+                      <Badge variant="outline">Today</Badge>
+                    )}
+                  </div>
+                  <div className="flex gap-3 text-sm text-muted-foreground">
+                    {log.duration_minutes && (
+                      <span>{log.duration_minutes} min</span>
+                    )}
+                    {log.notes && <span>{log.notes}</span>}
+                  </div>
                 </div>
-              ) : (
-                <p className="text-center text-muted-foreground py-8">
-                  No weight entries yet. Log weight to see trends.
-                </p>
-              )}
-            </CardContent>
-          </Card>
+                <button
+                  onClick={() => handleDeleteLog(log.id)}
+                  className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))
+          ) : (
+            <div className="rounded-lg border bg-card p-8 text-center text-muted-foreground">
+              No workouts logged yet. Hit &quot;Log Today&quot; to start your streak.
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </div>
